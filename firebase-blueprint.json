@@ -1,0 +1,146 @@
+{
+  "entities": {
+    "PrivateUser": {
+      "title": "PrivateUser",
+      "description": "Données privées et paramètres de confidentialité de l’utilisateur (PII isolée).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "birthdate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "age": { "type": "number" },
+        "onboardingCompleted": { "type": "boolean" },
+        "preferences": { "type": "object" },
+        "permissions": { "type": "object" },
+        "privacy": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "onboardingCompleted", "preferences", "permissions", "privacy", "createdAt", "updatedAt"]
+    },
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Profil public de découverte sans aucune donnée personnelle sensible (sans e-mail, téléphone ni coordonnées exactes).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "firstName": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "age": { "type": "number" },
+        "gender": { "type": "string", "enum": ["femme", "homme", "non-binaire", "personnalise"] },
+        "customGender": { "type": "string", "maxLength": 40 },
+        "showGenderOnProfile": { "type": "boolean" },
+        "city": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "bio": { "type": "string", "maxLength": 350 },
+        "interests": { "type": "array" },
+        "photoUrls": { "type": "array" },
+        "profession": { "type": "string", "maxLength": 60 },
+        "languages": { "type": "string", "maxLength": 60 },
+        "promptAnswer": { "type": "string", "maxLength": 160 },
+        "intent": { "type": "string", "enum": ["serieuse", "decouvrir", "spontane", "a-definir"] },
+        "isPaused": { "type": "boolean" },
+        "isComplete": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "firstName", "age", "gender", "showGenderOnProfile", "city", "bio", "interests", "photoUrls", "intent", "isPaused", "isComplete", "updatedAt"]
+    },
+    "UserBlock": {
+      "title": "UserBlock",
+      "description": "Blocage d’un autre profil par le propriétaire.",
+      "type": "object",
+      "properties": {
+        "targetUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["targetUid", "createdAt"]
+    },
+    "Swipe": {
+      "title": "Swipe",
+      "description": "Action de découverte (like, pass, superlike) entre deux membres.",
+      "type": "object",
+      "properties": {
+        "fromUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "toUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "action": { "type": "string", "enum": ["like", "pass", "superlike"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fromUid", "toUid", "action", "createdAt"]
+    },
+    "Match": {
+      "title": "Match",
+      "description": "Correspondance réciproque entre deux membres.",
+      "type": "object",
+      "properties": {
+        "participantIds": { "type": "array" },
+        "userA": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userB": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actionUsed": { "type": "string", "enum": ["like", "superlike"] },
+        "lastMessageText": { "type": "string", "maxLength": 300 },
+        "lastMessageType": { "type": "string", "enum": ["text", "audio", "video", "image", "location"] },
+        "lastMessageAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["participantIds", "userA", "userB", "actionUsed", "lastMessageText", "lastMessageType", "lastMessageAt", "createdAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Message temps réel (texte, vocal, vidéo, photo ou localisation) dans une correspondance.",
+      "type": "object",
+      "properties": {
+        "matchId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "type": { "type": "string", "enum": ["text", "audio", "video", "image", "location"] },
+        "text": { "type": "string", "maxLength": 1000 },
+        "mediaDataUrl": { "type": "string", "maxLength": 750000 },
+        "mediaMimeType": { "type": "string", "maxLength": 80 },
+        "mediaDurationSec": { "type": "number" },
+        "location": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["matchId", "senderId", "type", "text", "createdAt"]
+    },
+    "SafetyReport": {
+      "title": "SafetyReport",
+      "description": "Signalement de sécurité soumis par un membre.",
+      "type": "object",
+      "properties": {
+        "reporterUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "reason": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "details": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterUid", "targetUid", "targetName", "reason", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/PrivateUser" },
+      "description": "Données privées d’un compte utilisateur (strictement réservées au propriétaire)."
+    },
+    "/users/{userId}/blocks/{targetId}": {
+      "schema": { "$ref": "#/entities/UserBlock" },
+      "description": "Liste des profils bloqués par l’utilisateur."
+    },
+    "/profiles/{profileId}": {
+      "schema": { "$ref": "#/entities/PublicProfile" },
+      "description": "Profil public de découverte sans données personnelles sensibles."
+    },
+    "/swipes/{swipeId}": {
+      "schema": { "$ref": "#/entities/Swipe" },
+      "description": "Interactions like/pass/superlike entre utilisateurs."
+    },
+    "/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/Match" },
+      "description": "Correspondances actives entre deux utilisateurs."
+    },
+    "/matches/{matchId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Fil de messages temps réel d’une correspondance."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/SafetyReport" },
+      "description": "Signalements de sécurité enregistrés par les membres."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Entre Nous",
+  "description": "Application de rencontre moderne, chaleureuse et bienveillante pour adultes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

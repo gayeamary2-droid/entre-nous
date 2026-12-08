@@ -1,0 +1,327 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(uid) {
+      return isVerified() && request.auth.uid == uid;
+    }
+
+    function isValidProfilePhotoUri(uri) {
+      return uri is string &&
+        uri.size() >= 10 &&
+        uri.size() <= 220000 &&
+        (
+          uri.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$') ||
+          uri.matches('^/src/assets/images/[a-zA-Z0-9_.-]+\\.jpg$')
+        );
+    }
+
+    function isValidMediaDataUrl(uri) {
+      return uri is string &&
+        uri.size() >= 20 &&
+        uri.size() <= 750000 &&
+        uri.matches('^data:(image/(jpeg|jpg|png|webp|gif)|audio/(webm|ogg|mp4|mpeg|wav)|video/(mp4|webm|quicktime|ogg))(;[a-zA-Z0-9_=+-]+)*;base64,[A-Za-z0-9+/=]+$');
+    }
+
+    function isValidPreferences(prefs) {
+      return prefs is map &&
+        prefs.keys().hasAll(['seeking', 'ageMin', 'ageMax', 'maxDistanceKm', 'intent']) &&
+        prefs.keys().hasOnly(['seeking', 'ageMin', 'ageMax', 'maxDistanceKm', 'intent']) &&
+        prefs.seeking is list &&
+        prefs.seeking.size() >= 1 &&
+        prefs.seeking.size() <= 5 &&
+        prefs.seeking[0] is string &&
+        prefs.ageMin is number && prefs.ageMin >= 18 && prefs.ageMin <= 100 &&
+        prefs.ageMax is number && prefs.ageMax >= prefs.ageMin && prefs.ageMax <= 120 &&
+        prefs.maxDistanceKm is number && prefs.maxDistanceKm >= 5 && prefs.maxDistanceKm <= 200 &&
+        prefs.intent in ['serieuse', 'decouvrir', 'spontane', 'a-definir'];
+    }
+
+    function isValidPermissions(perm) {
+      return perm is map &&
+        perm.keys().hasAll(['locationGranted', 'locationSkipped', 'notificationsGranted', 'notificationsSkipped']) &&
+        perm.keys().hasOnly(['locationGranted', 'locationSkipped', 'notificationsGranted', 'notificationsSkipped', 'locationLabel']) &&
+        perm.locationGranted is bool &&
+        perm.locationSkipped is bool &&
+        perm.notificationsGranted is bool &&
+        perm.notificationsSkipped is bool &&
+        (!('locationLabel' in perm) || (perm.locationLabel is string && perm.locationLabel.size() <= 140));
+    }
+
+    function isValidPrivacy(priv) {
+      return priv is map &&
+        priv.keys().hasAll(['showGenderOnProfile', 'showApproximateDistance', 'pauseDiscovery', 'hideFromSearchByCity']) &&
+        priv.keys().hasOnly(['showGenderOnProfile', 'showApproximateDistance', 'pauseDiscovery', 'hideFromSearchByCity']) &&
+        priv.showGenderOnProfile is bool &&
+        priv.showApproximateDistance is bool &&
+        priv.pauseDiscovery is bool &&
+        priv.hideFromSearchByCity is bool;
+    }
+
+    function isValidPrivateUser(data, userId) {
+      return data.keys().hasAll(['uid', 'onboardingCompleted', 'preferences', 'permissions', 'privacy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'birthdate', 'age', 'onboardingCompleted', 'preferences', 'permissions', 'privacy', 'createdAt', 'updatedAt']) &&
+        data.uid == userId &&
+        data.uid == request.auth.uid &&
+        data.onboardingCompleted is bool &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 160 && data.email == request.auth.token.email)) &&
+        (!('birthdate' in data) || (data.birthdate is string && data.birthdate.size() == 10 && data.birthdate.matches('^\\d{4}-\\d{2}-\\d{2}$'))) &&
+        (!('age' in data) || (data.age is number && data.age >= 18 && data.age <= 120)) &&
+        isValidPreferences(data.preferences) &&
+        isValidPermissions(data.permissions) &&
+        isValidPrivacy(data.privacy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidPublicProfile(data, profileId) {
+      return data.keys().hasAll(['uid', 'firstName', 'age', 'gender', 'showGenderOnProfile', 'city', 'bio', 'interests', 'photoUrls', 'intent', 'isPaused', 'isComplete', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'firstName', 'age', 'gender', 'customGender', 'showGenderOnProfile', 'city', 'bio', 'interests', 'photoUrls', 'profession', 'languages', 'promptAnswer', 'intent', 'isPaused', 'isComplete', 'updatedAt']) &&
+        data.uid == profileId &&
+        data.uid == request.auth.uid &&
+        data.firstName is string && data.firstName.size() >= 1 && data.firstName.size() <= 40 &&
+        data.age is number && data.age >= 18 && data.age <= 120 &&
+        data.gender in ['femme', 'homme', 'non-binaire', 'personnalise'] &&
+        (!('customGender' in data) || (data.customGender is string && data.customGender.size() <= 40)) &&
+        data.showGenderOnProfile is bool &&
+        data.city is string && data.city.size() >= 1 && data.city.size() <= 60 &&
+        data.bio is string && data.bio.size() <= 350 &&
+        data.interests is list && data.interests.size() <= 10 &&
+        (data.interests.size() == 0 || (data.interests[0] is string && data.interests[0].size() <= 40)) &&
+        data.photoUrls is list && data.photoUrls.size() <= 4 &&
+        (data.photoUrls.size() < 1 || isValidProfilePhotoUri(data.photoUrls[0])) &&
+        (data.photoUrls.size() < 2 || isValidProfilePhotoUri(data.photoUrls[1])) &&
+        (data.photoUrls.size() < 3 || isValidProfilePhotoUri(data.photoUrls[2])) &&
+        (data.photoUrls.size() < 4 || isValidProfilePhotoUri(data.photoUrls[3])) &&
+        (!('profession' in data) || (data.profession is string && data.profession.size() <= 60)) &&
+        (!('languages' in data) || (data.languages is string && data.languages.size() <= 60)) &&
+        (!('promptAnswer' in data) || (data.promptAnswer is string && data.promptAnswer.size() <= 160)) &&
+        data.intent in ['serieuse', 'decouvrir', 'spontane', 'a-definir'] &&
+        data.isPaused is bool &&
+        data.isComplete is bool &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidUserBlock(data, targetId) {
+      return data.keys().hasAll(['targetUid', 'createdAt']) &&
+        data.keys().hasOnly(['targetUid', 'createdAt']) &&
+        data.targetUid == targetId &&
+        isValidId(data.targetUid) &&
+        data.createdAt is timestamp &&
+        data.createdAt == request.time;
+    }
+
+    function isValidSwipe(data, swipeId) {
+      return data.keys().hasAll(['fromUid', 'toUid', 'action', 'createdAt']) &&
+        data.keys().hasOnly(['fromUid', 'toUid', 'action', 'createdAt']) &&
+        data.fromUid == request.auth.uid &&
+        isValidId(data.toUid) &&
+        data.toUid != data.fromUid &&
+        swipeId == (data.fromUid + '__' + data.toUid) &&
+        data.action in ['like', 'pass', 'superlike'] &&
+        data.createdAt is timestamp &&
+        data.createdAt == request.time;
+    }
+
+    function hasMutualLikeAndNoBlock(userA, userB) {
+      return exists(/databases/$(database)/documents/swipes/$(userA + '__' + userB)) &&
+        get(/databases/$(database)/documents/swipes/$(userA + '__' + userB)).data.action in ['like', 'superlike'] &&
+        exists(/databases/$(database)/documents/swipes/$(userB + '__' + userA)) &&
+        get(/databases/$(database)/documents/swipes/$(userB + '__' + userA)).data.action in ['like', 'superlike'] &&
+        !exists(/databases/$(database)/documents/users/$(userA)/blocks/$(userB)) &&
+        !exists(/databases/$(database)/documents/users/$(userB)/blocks/$(userA));
+    }
+
+    function isValidMatch(data, matchId) {
+      return data.keys().hasAll(['participantIds', 'userA', 'userB', 'actionUsed', 'lastMessageText', 'lastMessageType', 'lastMessageAt', 'createdAt']) &&
+        data.keys().hasOnly(['participantIds', 'userA', 'userB', 'actionUsed', 'lastMessageText', 'lastMessageType', 'lastMessageAt', 'createdAt']) &&
+        data.participantIds is list &&
+        data.participantIds.size() == 2 &&
+        data.participantIds[0] is string &&
+        data.participantIds[1] is string &&
+        isValidId(data.userA) &&
+        isValidId(data.userB) &&
+        data.userA != data.userB &&
+        data.participantIds.hasAll([data.userA, data.userB]) &&
+        request.auth.uid in data.participantIds &&
+        (matchId == (data.userA + '__' + data.userB) || matchId == (data.userB + '__' + data.userA)) &&
+        data.actionUsed in ['like', 'superlike'] &&
+        data.lastMessageText is string && data.lastMessageText.size() <= 300 &&
+        data.lastMessageType in ['text', 'audio', 'video', 'image', 'location'] &&
+        data.lastMessageAt is timestamp &&
+        data.lastMessageAt == request.time &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidLocationMap(loc) {
+      return loc is map &&
+        loc.keys().hasAll(['lat', 'lng', 'label']) &&
+        loc.keys().hasOnly(['lat', 'lng', 'label']) &&
+        loc.lat is number && loc.lat >= -90 && loc.lat <= 90 &&
+        loc.lng is number && loc.lng >= -180 && loc.lng <= 180 &&
+        loc.label is string && loc.label.size() <= 140;
+    }
+
+    function isValidChatMessage(data, matchId) {
+      return data.keys().hasAll(['matchId', 'senderId', 'type', 'text', 'createdAt']) &&
+        data.keys().hasOnly(['matchId', 'senderId', 'type', 'text', 'mediaDataUrl', 'mediaMimeType', 'mediaDurationSec', 'location', 'createdAt']) &&
+        data.matchId == matchId &&
+        data.senderId == request.auth.uid &&
+        data.type in ['text', 'audio', 'video', 'image', 'location'] &&
+        data.text is string && data.text.size() <= 1000 &&
+        (!('mediaDataUrl' in data) || isValidMediaDataUrl(data.mediaDataUrl)) &&
+        (!('mediaMimeType' in data) || (data.mediaMimeType is string && data.mediaMimeType.size() <= 80)) &&
+        (!('mediaDurationSec' in data) || (data.mediaDurationSec is number && data.mediaDurationSec >= 0 && data.mediaDurationSec <= 120)) &&
+        (!('location' in data) || isValidLocationMap(data.location)) &&
+        (data.type == 'text' || (data.type == 'location' && ('location' in data)) || (data.type in ['audio', 'video', 'image'] && ('mediaDataUrl' in data))) &&
+        data.createdAt is timestamp &&
+        data.createdAt == request.time;
+    }
+
+    function isValidReport(data) {
+      return data.keys().hasAll(['reporterUid', 'targetUid', 'targetName', 'reason', 'details', 'createdAt']) &&
+        data.keys().hasOnly(['reporterUid', 'targetUid', 'targetName', 'reason', 'details', 'createdAt']) &&
+        data.reporterUid == request.auth.uid &&
+        isValidId(data.targetUid) &&
+        data.targetName is string && data.targetName.size() >= 1 && data.targetName.size() <= 60 &&
+        data.reason is string && data.reason.size() >= 2 && data.reason.size() <= 120 &&
+        data.details is string && data.details.size() <= 500 &&
+        data.createdAt is timestamp &&
+        data.createdAt == request.time;
+    }
+
+    // 1. Private User PII Collection
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) && isValidId(userId) &&
+        isValidPrivateUser(incoming(), userId) &&
+        incoming().createdAt == request.time;
+      allow update: if isOwner(userId) && isValidId(userId) &&
+        isValidPrivateUser(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'email', 'birthdate', 'age', 'onboardingCompleted',
+          'preferences', 'permissions', 'privacy', 'updatedAt'
+        ]);
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /blocks/{targetId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(targetId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(targetId) &&
+          isValidUserBlock(incoming(), targetId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(targetId);
+      }
+    }
+
+    // 2. Public Discovery Profiles (Zero PII)
+    match /profiles/{profileId} {
+      allow get: if isVerified() && isValidId(profileId);
+      allow list: if isVerified() &&
+        existing().isPaused == false &&
+        existing().isComplete == true;
+      allow create: if isOwner(profileId) && isValidId(profileId) &&
+        isValidPublicProfile(incoming(), profileId);
+      allow update: if isOwner(profileId) && isValidId(profileId) &&
+        isValidPublicProfile(incoming(), profileId) &&
+        incoming().uid == existing().uid &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'firstName', 'age', 'gender', 'customGender', 'showGenderOnProfile',
+          'city', 'bio', 'interests', 'photoUrls', 'profession', 'languages',
+          'promptAnswer', 'intent', 'isPaused', 'isComplete', 'updatedAt'
+        ]);
+      allow delete: if isOwner(profileId) && isValidId(profileId);
+    }
+
+    // 3. Swipes
+    match /swipes/{swipeId} {
+      allow get: if isVerified() && isValidId(swipeId) &&
+        (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
+      allow list: if isVerified() &&
+        (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
+      allow create: if isVerified() && isValidId(swipeId) &&
+        isValidSwipe(incoming(), swipeId);
+      allow update: if isVerified() && isValidId(swipeId) &&
+        isValidSwipe(incoming(), swipeId) &&
+        incoming().fromUid == existing().fromUid &&
+        incoming().toUid == existing().toUid &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['action', 'createdAt']);
+      allow delete: if isVerified() && isValidId(swipeId) && existing().fromUid == request.auth.uid;
+    }
+
+    // 4. Matches & Real-Time Messages
+    match /matches/{matchId} {
+      allow get: if isVerified() && isValidId(matchId) &&
+        request.auth.uid in existing().participantIds;
+      allow list: if isVerified() &&
+        request.auth.uid in existing().participantIds;
+      allow create: if isVerified() && isValidId(matchId) &&
+        isValidMatch(incoming(), matchId) &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/profiles/$(incoming().userA)) &&
+        exists(/databases/$(database)/documents/profiles/$(incoming().userB)) &&
+        hasMutualLikeAndNoBlock(incoming().userA, incoming().userB);
+      allow update: if isVerified() && isValidId(matchId) &&
+        isValidMatch(incoming(), matchId) &&
+        request.auth.uid in existing().participantIds &&
+        incoming().participantIds == existing().participantIds &&
+        incoming().userA == existing().userA &&
+        incoming().userB == existing().userB &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'lastMessageText', 'lastMessageType', 'lastMessageAt'
+        ]);
+      allow delete: if isVerified() && isValidId(matchId) &&
+        request.auth.uid in existing().participantIds;
+
+      match /messages/{messageId} {
+        allow get: if isVerified() && isValidId(matchId) && isValidId(messageId) &&
+          request.auth.uid in get(/databases/$(database)/documents/matches/$(matchId)).data.participantIds;
+        allow list: if isVerified() && isValidId(matchId) &&
+          request.auth.uid in get(/databases/$(database)/documents/matches/$(matchId)).data.participantIds;
+        allow create: if isVerified() && isValidId(matchId) && isValidId(messageId) &&
+          isValidChatMessage(incoming(), matchId) &&
+          request.auth.uid in get(/databases/$(database)/documents/matches/$(matchId)).data.participantIds;
+        allow update, delete: if false;
+      }
+    }
+
+    // 5. Safety Reports (write-only by reporter)
+    match /reports/{reportId} {
+      allow get, list: if false;
+      allow create: if isVerified() && isValidId(reportId) && isValidReport(incoming());
+      allow update, delete: if false;
+    }
+  }
+}
